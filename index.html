@@ -325,6 +325,7 @@
             ripples: [],
             lightnings: [],
             orbiters: [],
+            beams: [],
             gravityPoints: [],
             themes: [
                 { name: 'Cyber', primary: '#00f3ff', secondary: '#bc13ff', tertiary: '#ffffff', bg: 'rgba(0, 243, 255, 0.1)' },
@@ -526,6 +527,29 @@
             }
         }
 
+        class Beam {
+            constructor(x, y, angle, color) {
+                this.x = x; this.y = y; this.angle = angle;
+                this.life = 1.0; this.color = color; this.length = 0;
+            }
+            update() {
+                this.length += 300; // Ultra fast laser
+                this.life -= 0.1;
+            }
+            draw(ctx) {
+                ctx.globalAlpha = this.life;
+                const endX = this.x + Math.cos(this.angle) * this.length;
+                const endY = this.y + Math.sin(this.angle) * this.length;
+                ctx.strokeStyle = this.color;
+                ctx.lineWidth = 15 * this.life;
+                ctx.lineCap = 'round';
+                ctx.beginPath(); ctx.moveTo(this.x, this.y); ctx.lineTo(endX, endY); ctx.stroke();
+                ctx.strokeStyle = '#ffffff';
+                ctx.lineWidth = 4 * this.life;
+                ctx.stroke();
+            }
+        }
+
         // Orbiting Orbs (For 'Peace' sign)
         class Orbiter {
             constructor(cx, cy, color, radius, speed, offset) {
@@ -578,7 +602,7 @@
             const pinkyTip = landmarks[20];
             const pinkyPip = landmarks[18];
 
-            const isFingerExt = (tip, pip) => calculateDistance(wrist, tip) > calculateDistance(wrist, pip) * 1.15;
+            const isFingerExt = (tip, pip) => calculateDistance(wrist, tip) > calculateDistance(wrist, pip) * 1.05;
             
             const indexExt = isFingerExt(indexTip, indexPip);
             const middleExt = isFingerExt(middleTip, middlePip);
@@ -630,7 +654,7 @@
             thumbUpCooldown = Math.max(0, thumbUpCooldown - 1);
 
             // Other effects
-            [state.particles, state.ripples, state.lightnings].forEach(arr => {
+            [state.particles, state.ripples, state.lightnings, state.beams].forEach(arr => {
                 for (let i = arr.length - 1; i >= 0; i--) {
                     arr[i].update();
                     arr[i].draw(ctx);
@@ -639,7 +663,7 @@
             });
 
             // Update Particle Count UI
-            let totalObjects = state.particles.length + state.ripples.length + state.lightnings.length + state.orbiters.length;
+            let totalObjects = state.particles.length + state.ripples.length + state.lightnings.length + state.orbiters.length + state.beams.length;
             particleCountEl.textContent = totalObjects;
 
             ctx.globalCompositeOperation = 'source-over'; // Reset
@@ -682,7 +706,7 @@
                 ctx.fillStyle = '#ffffff'; ctx.fill();
                 ctx.shadowBlur = 40; ctx.shadowColor = theme.secondary; ctx.fill(); ctx.shadowBlur = 0;
             }
-            else if (state.gesture === 'pointing') {
+            else if (state.gesture === 'pointing' || state.gesture === 'gun') {
                 // Draw Ribbon Trails & Move Cursor
                 cursorOverlay.style.transform = `translate(${state.width - px}px, ${py}px) scale(1)`; // Needs un-mirror for UI absolute positioning! (Wait, canvas is mirrored so drawing on canvas is fine. UI is over un-mirrored surface so we must calculate mirror position)
                 cursorOverlay.style.borderColor = theme.primary;
@@ -692,6 +716,14 @@
                     let p = new Particle(px, py, theme.secondary, 1.5, 0.1);
                     p.decay = 0.05; // Fast death trail
                     state.particles.push(p);
+                }
+
+                // Shoot beams!
+                if (Math.random() > 0.4) {
+                    const baseX = landmarks[5].x * state.width;
+                    const baseY = landmarks[5].y * state.height;
+                    const angle = Math.atan2(py - baseY, px - baseX);
+                    state.beams.push(new Beam(px, py, angle, theme.primary));
                 }
             }
             else if (state.gesture === 'rock') {
@@ -748,7 +780,7 @@
             }
 
             // Clean up states
-            if (state.gesture !== 'pointing') cursorOverlay.style.transform = `translate(-50%, -50%) scale(0)`;
+            if (state.gesture !== 'pointing' && state.gesture !== 'gun') cursorOverlay.style.transform = `translate(-50%, -50%) scale(0)`;
             if (state.gesture !== 'fist' && state.gesture !== 'pinch') state.gravityPoints = [];
         }
 
@@ -765,7 +797,7 @@
                 const rawGesture = classifyGesture(landmarks);
                 
                 gestureHistory.push(rawGesture);
-                if (gestureHistory.length > 8) gestureHistory.shift(); // Quicker responsiveness
+                if (gestureHistory.length > 5) gestureHistory.shift(); // Quicker responsiveness
                 
                 let counts = {}; let maxCount = 0; let smoothedGesture = 'none';
                 for (const g of gestureHistory) {
@@ -837,7 +869,7 @@
         });
 
         document.getElementById('reset-btn').addEventListener('click', () => {
-            state.particles = []; state.ripples = []; state.lightnings = []; state.orbiters = [];
+            state.particles = []; state.ripples = []; state.lightnings = []; state.orbiters = []; state.beams = [];
         });
 
         // Start immediately
