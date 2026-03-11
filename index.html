@@ -1,0 +1,848 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LUMA FLUX - Overdrive</title>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+    
+    <!-- MediaPipe dependencies -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+    <style>
+        :root {
+            --neon-blue: #00f3ff;
+            --neon-purple: #bc13ff;
+            --neon-pink: #ff00ea;
+            --dark-bg: #000000;
+            --panel-bg: rgba(5, 5, 10, 0.6);
+            --text-main: #ffffff;
+            --text-muted: #8a8a9e;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body, html {
+            width: 100vw;
+            height: 100vh;
+            overflow: hidden;
+            background-color: var(--dark-bg);
+            font-family: 'Inter', sans-serif;
+            color: var(--text-main);
+            user-select: none;
+        }
+
+        /* Video element serves as background */
+        #video-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+            overflow: hidden;
+        }
+
+        #video {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transform: scaleX(-1);
+            filter: brightness(0.6) contrast(1.3) saturate(1.2); /* Slightly darkened to make effects pop more */
+        }
+
+        /* Ambient glowing background map that reacts to themes */
+        #ambient-bg {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 2;
+            background: radial-gradient(circle at 50% 50%, rgba(0,243,255,0.1) 0%, rgba(0,0,0,0.8) 100%);
+            mix-blend-mode: overlay;
+            pointer-events: none;
+            transition: background 1s ease;
+        }
+
+        /* Canvas for magical visual effects */
+        #canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            transform: scaleX(-1);
+            z-index: 3;
+            pointer-events: none;
+        }
+
+        /* Floating UI Panel */
+        #ui-panel {
+            position: absolute;
+            top: 2rem;
+            left: 2rem;
+            width: 340px;
+            background: var(--panel-bg);
+            backdrop-filter: blur(25px);
+            -webkit-backdrop-filter: blur(25px);
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            border-radius: 16px;
+            padding: 1.5rem;
+            z-index: 10;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.7), inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+            transition: all 0.3s ease;
+        }
+
+        h1 {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 1.8rem;
+            margin-bottom: 0.5rem;
+            background: linear-gradient(90deg, var(--neon-blue), var(--neon-pink), var(--neon-purple));
+            background-size: 200% auto;
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            letter-spacing: 3px;
+            animation: shine 3s linear infinite;
+        }
+
+        @keyframes shine {
+            to { background-position: 200% center; }
+        }
+
+        .status-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 1rem;
+            padding-bottom: 1rem;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .label {
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            color: var(--text-muted);
+            letter-spacing: 1px;
+            font-weight: 600;
+        }
+
+        .value {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 1.1rem;
+            color: var(--neon-blue);
+            text-shadow: 0 0 10px rgba(0, 243, 255, 0.7);
+            transition: color 0.3s, text-shadow 0.3s;
+        }
+
+        .gesture-box {
+            background: rgba(0, 0, 0, 0.5);
+            border-radius: 12px;
+            padding: 1.2rem;
+            text-align: center;
+            margin-bottom: 1.5rem;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            box-shadow: inset 0 0 20px rgba(0, 0, 0, 0.5);
+            position: relative;
+            overflow: hidden;
+        }
+
+        /* Animated border for gesture box */
+        .gesture-box::before {
+            content: '';
+            position: absolute;
+            top: -50%; left: -50%; width: 200%; height: 200%;
+            background: conic-gradient(transparent, rgba(255,255,255,0.1), transparent 30%);
+            animation: rotate_border 4s linear infinite;
+            z-index: 0;
+            pointer-events: none;
+        }
+
+        @keyframes rotate_border {
+            100% { transform: rotate(1turn); }
+        }
+
+        #current-gesture {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 1.8rem;
+            font-weight: bold;
+            color: var(--neon-pink);
+            text-shadow: 0 0 20px rgba(255, 0, 234, 0.8);
+            margin-top: 0.5rem;
+            min-height: 2.5rem;
+            transition: color 0.3s ease;
+            position: relative;
+            z-index: 1;
+            letter-spacing: 1px;
+        }
+
+        .metrics-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 0.5rem;
+            margin-bottom: 1rem;
+        }
+        
+        .metric {
+            background: rgba(255,255,255,0.03);
+            border-radius: 6px;
+            padding: 0.5rem;
+            text-align: center;
+        }
+        
+        .metric .lbl { font-size: 0.65rem; color: #888; text-transform: uppercase; }
+        .metric .val { font-family: 'Orbitron', monospace; font-size: 0.9rem; margin-top: 0.2rem; }
+
+        .controls {
+            display: flex;
+            gap: 0.8rem;
+            flex-direction: column;
+        }
+
+        button {
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            color: var(--text-main);
+            padding: 0.8rem;
+            border-radius: 8px;
+            cursor: pointer;
+            font-family: 'Inter', sans-serif;
+            font-size: 0.85rem;
+            font-weight: 600;
+            transition: all 0.2s ease;
+            text-transform: uppercase;
+            letter-spacing: 1.5px;
+            position: relative;
+            overflow: hidden;
+        }
+
+        button::after {
+            content: ''; position: absolute; top: 0; left: -100%; width: 100%; height: 100%;
+            background: linear-gradient(90deg, transparent, rgba(255,255,255,0.1), transparent);
+            transition: 0.5s;
+        }
+
+        button:hover::after { left: 100%; }
+
+        button:hover {
+            background: rgba(255, 255, 255, 0.15);
+            border-color: var(--neon-blue);
+            box-shadow: 0 0 20px rgba(0, 243, 255, 0.3);
+            transform: translateY(-2px);
+        }
+
+        #error-message {
+            position: absolute; top: 2rem; left: 50%; transform: translateX(-50%);
+            background: rgba(255, 50, 50, 0.2); border: 1px solid #ff3232; color: white;
+            padding: 1rem 2rem; border-radius: 8px; z-index: 200; display: none;
+            backdrop-filter: blur(10px);
+        }
+
+        /* Dynamic crosshair/cursor overlay for pointing */
+        #cursor-overlay {
+            position: absolute;
+            width: 40px; height: 40px;
+            border: 2px solid rgba(255, 255, 255, 0.8);
+            border-radius: 50%;
+            transform: translate(-50%, -50%) scale(0);
+            pointer-events: none;
+            z-index: 100;
+            transition: transform 0.1s;
+            box-shadow: 0 0 15px rgba(255,255,255,0.5);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        #cursor-overlay::after {
+            content: ''; width: 4px; height: 4px; background: white; border-radius: 50%;
+        }
+
+    </style>
+</head>
+<body>
+
+    <div id="video-container">
+        <video id="video" autoplay playsinline></video>
+    </div>
+    
+    <div id="ambient-bg"></div>
+    <canvas id="canvas"></canvas>
+    <div id="cursor-overlay"></div>
+
+    <div id="ui-panel">
+        <h1>LUMA FLUX</h1>
+        
+        <div class="status-row">
+            <span class="label">System Status</span>
+            <span class="value" id="status-text">INITIALIZING...</span>
+        </div>
+
+        <div class="status-row">
+            <span class="label">Active Matrix</span>
+            <span class="value" id="theme-text">Cyber</span>
+        </div>
+
+        <div class="gesture-box">
+            <div class="label">Pattern Detected</div>
+            <div id="current-gesture">Awaiting Link</div>
+        </div>
+        
+        <div class="metrics-grid">
+            <div class="metric">
+                <div class="lbl">Entities</div>
+                <div class="val" id="particle-count">0</div>
+            </div>
+            <div class="metric">
+                <div class="lbl">FPS</div>
+                <div class="val" id="fps-counter">0</div>
+            </div>
+        </div>
+
+        <div class="controls">
+            <button id="toggle-landmarks">Hide Skeleton</button>
+            <button id="reset-btn">Purge Energy</button>
+        </div>
+    </div>
+
+    <div id="error-message">Camera access error. Please check permissions.</div>
+
+    <script>
+        // --- Core Application State ---
+        const state = {
+            gesture: 'none',
+            themeIndex: 0,
+            showLandmarks: true,
+            width: window.innerWidth,
+            height: window.innerHeight,
+            particles: [],
+            trails: [],
+            ripples: [],
+            lightnings: [],
+            orbiters: [],
+            gravityPoints: [],
+            themes: [
+                { name: 'Cyber', primary: '#00f3ff', secondary: '#bc13ff', tertiary: '#ffffff', bg: 'rgba(0, 243, 255, 0.1)' },
+                { name: 'Inferno', primary: '#ff3a00', secondary: '#ffb700', tertiary: '#ffeda3', bg: 'rgba(255, 58, 0, 0.1)' },
+                { name: 'Toxic', primary: '#00ff40', secondary: '#00f3ff', tertiary: '#d4ffcc', bg: 'rgba(0, 255, 64, 0.1)' },
+                { name: 'Void', primary: '#ff00ea', secondary: '#5e00ff', tertiary: '#220044', bg: 'rgba(255, 0, 234, 0.1)' },
+                { name: 'Solar', primary: '#ffe600', secondary: '#ffffff', tertiary: '#ffaa00', bg: 'rgba(255, 230, 0, 0.1)' }
+            ]
+        };
+
+        const video = document.getElementById('video');
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d', { alpha: true });
+        const ambientBg = document.getElementById('ambient-bg');
+        const cursorOverlay = document.getElementById('cursor-overlay');
+        
+        const uiPanel = document.getElementById('ui-panel');
+        const currentGestureEl = document.getElementById('current-gesture');
+        const themeTextEl = document.getElementById('theme-text');
+        const statusTextEl = document.getElementById('status-text');
+        const particleCountEl = document.getElementById('particle-count');
+        const fpsCounterEl = document.getElementById('fps-counter');
+
+        function resize() {
+            state.width = window.innerWidth;
+            state.height = window.innerHeight;
+            canvas.width = state.width;
+            canvas.height = state.height;
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        // --- Extensve Visual Effects System ---
+        
+        // Fluid/Glowing Particles
+        class Particle {
+            constructor(x, y, color, sizeMultiplier = 1, speedMultiplier = 1) {
+                this.x = x; this.y = y;
+                this.vx = (Math.random() - 0.5) * 20 * speedMultiplier;
+                this.vy = (Math.random() - 0.5) * 20 * speedMultiplier;
+                this.life = 1.0;
+                this.decay = Math.random() * 0.01 + 0.005; // Lives slightly longer
+                this.color = color;
+                this.size = (Math.random() * 10 + 4) * sizeMultiplier;
+                this.history = [];
+            }
+            update() {
+                this.history.push({x: this.x, y: this.y});
+                if(this.history.length > 5) this.history.shift();
+
+                // Gravity logic (Pinch gesture creates black holes)
+                if (state.gravityPoints.length > 0) {
+                    state.gravityPoints.forEach(gp => {
+                        const dx = gp.x - this.x;
+                        const dy = gp.y - this.y;
+                        const dist = Math.sqrt(dx*dx + dy*dy);
+                        if (dist > 5 && dist < 500) {
+                            const force = (gp.strength || 3) / (dist * 0.05);
+                            this.vx += (dx / dist) * force;
+                            this.vy += (dy / dist) * force;
+                        }
+                    });
+                }
+                
+                this.x += this.vx;
+                this.y += this.vy;
+                
+                // Ground bounce / screen wrap or friction
+                this.vx *= 0.94; 
+                this.vy *= 0.94;
+                
+                // If moving very fast, shrink
+                const speed = Math.sqrt(this.vx*this.vx + this.vy*this.vy);
+                if (speed > 10) this.size *= 0.98;
+
+                this.life -= this.decay;
+            }
+            draw(ctx) {
+                ctx.globalAlpha = this.life;
+                if(this.history.length > 1) {
+                    ctx.beginPath();
+                    ctx.moveTo(this.history[0].x, this.history[0].y);
+                    for(let i=1; i<this.history.length; i++) {
+                        ctx.lineTo(this.history[i].x, this.history[i].y);
+                    }
+                    ctx.strokeStyle = this.color;
+                    ctx.lineWidth = this.size * this.life;
+                    ctx.lineCap = 'round';
+                    ctx.stroke();
+                } else {
+                    ctx.fillStyle = this.color;
+                    ctx.beginPath();
+                    ctx.arc(this.x, this.y, this.size * this.life, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+        }
+
+        // Geometric Shockwaves
+        class Shockwave {
+            constructor(x, y, color, sides = 0) {
+                this.x = x; this.y = y;
+                this.radius = 1; this.life = 1.0; this.color = color;
+                this.sides = sides; // 0 = circle, >2 = polygon
+                this.rotation = Math.random() * Math.PI;
+            }
+            update() {
+                this.radius += 40;
+                this.life -= 0.03;
+                this.rotation += 0.05;
+            }
+            draw(ctx) {
+                ctx.globalAlpha = this.life;
+                ctx.lineWidth = 20 * this.life;
+                ctx.strokeStyle = this.color;
+                
+                ctx.beginPath();
+                if (this.sides === 0) {
+                    ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                } else {
+                    for(let i=0; i<this.sides; i++) {
+                        const angle = this.rotation + (i * Math.PI * 2 / this.sides);
+                        const px = this.x + Math.cos(angle) * this.radius;
+                        const py = this.y + Math.sin(angle) * this.radius;
+                        if(i===0) ctx.moveTo(px, py);
+                        else ctx.lineTo(px, py);
+                    }
+                    ctx.closePath();
+                }
+                ctx.stroke();
+                
+                // Inner bright core
+                ctx.lineWidth = 5 * this.life;
+                ctx.strokeStyle = '#ffffff';
+                ctx.stroke();
+            }
+        }
+
+        // Fractal Lightning
+        class Lightning {
+            constructor(x, y, tx, ty, color) {
+                this.x = x; this.y = y; this.tx = tx; this.ty = ty;
+                this.life = 1.0; this.color = color;
+                this.path = this.generatePath();
+                this.branches = this.generateBranches();
+            }
+            generatePath() {
+                 let path = []; let curX = this.x, curY = this.y;
+                 const dx = this.tx - this.x; const dy = this.ty - this.y;
+                 const dist = Math.sqrt(dx*dx + dy*dy);
+                 const steps = Math.max(3, Math.floor(dist / 20)); // High detail
+                 path.push({x:curX, y:curY});
+                 for(let i=1; i<=steps; i++) {
+                     const ratio = i / steps;
+                     curX = this.x + dx * ratio + (Math.random() - 0.5) * 80;
+                     curY = this.y + dy * ratio + (Math.random() - 0.5) * 80;
+                     path.push({x:curX, y:curY});
+                 }
+                 path.push({x:this.tx, y:this.ty});
+                 return path;
+            }
+            generateBranches() {
+                let branches = [];
+                for(let i=1; i<this.path.length-1; i++) {
+                    if (Math.random() > 0.7) {
+                        const pt = this.path[i];
+                        const angle = Math.atan2(this.ty - this.y, this.tx - this.x) + (Math.random()-0.5)*1.5;
+                        const len = Math.random() * 100 + 50;
+                        branches.push({
+                            sx: pt.x, sy: pt.y,
+                            ex: pt.x + Math.cos(angle)*len + (Math.random()-0.5)*30,
+                            ey: pt.y + Math.sin(angle)*len + (Math.random()-0.5)*30
+                        });
+                    }
+                }
+                return branches;
+            }
+            update() { this.life -= 0.1; } // Flash very fast
+            draw(ctx) {
+                ctx.globalAlpha = this.life;
+                ctx.lineJoin = 'miter';
+                
+                // Glow
+                ctx.strokeStyle = this.color;
+                ctx.lineWidth = 15;
+                this.strokePaths(ctx);
+                
+                // Core
+                ctx.strokeStyle = '#ffffff';
+                ctx.lineWidth = 3;
+                this.strokePaths(ctx);
+            }
+            strokePaths(ctx) {
+                ctx.beginPath();
+                ctx.moveTo(this.path[0].x, this.path[0].y);
+                for(let i=1; i<this.path.length; i++) ctx.lineTo(this.path[i].x, this.path[i].y);
+                this.branches.forEach(b => { ctx.moveTo(b.sx, b.sy); ctx.lineTo(b.ex, b.ey); });
+                ctx.stroke();
+            }
+        }
+
+        // Orbiting Orbs (For 'Peace' sign)
+        class Orbiter {
+            constructor(cx, cy, color, radius, speed, offset) {
+                this.cx = cx; this.cy = cy;
+                this.color = color;
+                this.radius = radius;
+                this.speed = speed;
+                this.angle = offset;
+                this.life = 1.0;
+                this.size = Math.random() * 8 + 4;
+            }
+            update(cx, cy) {
+                this.cx = cx; this.cy = cy;
+                this.angle += this.speed;
+                this.life -= 0.015;
+            }
+            draw(ctx) {
+                ctx.globalAlpha = this.life;
+                const px = this.cx + Math.cos(this.angle) * this.radius;
+                const py = this.cy + Math.sin(this.angle) * this.radius;
+                
+                // Draw connecting line to center
+                ctx.beginPath(); ctx.moveTo(this.cx, this.cy); ctx.lineTo(px, py);
+                ctx.strokeStyle = `rgba(255,255,255,${0.2 * this.life})`; ctx.lineWidth = 1; ctx.stroke();
+
+                // Draw orb
+                ctx.beginPath(); ctx.arc(px, py, this.size, 0, Math.PI*2);
+                ctx.fillStyle = '#ffffff'; ctx.fill();
+                
+                ctx.beginPath(); ctx.arc(px, py, this.size * 2.5, 0, Math.PI*2);
+                ctx.fillStyle = this.color; ctx.fill();
+            }
+        }
+
+        // --- Gesture Classification ---
+        function calculateDistance(p1, p2) {
+            return Math.sqrt((p1.x - p2.x)**2 + (p1.y - p2.y)**2 + (p1.z - p2.z)**2);
+        }
+
+        function classifyGesture(landmarks) {
+            if (!landmarks) return 'none';
+            const wrist = landmarks[0];
+            const thumbTip = landmarks[4];
+            const indexTip = landmarks[8];
+            const indexPip = landmarks[6];
+            const middleTip = landmarks[12];
+            const middlePip = landmarks[10];
+            const ringTip = landmarks[16];
+            const ringPip = landmarks[14];
+            const pinkyTip = landmarks[20];
+            const pinkyPip = landmarks[18];
+
+            const isFingerExt = (tip, pip) => calculateDistance(wrist, tip) > calculateDistance(wrist, pip) * 1.15;
+            
+            const indexExt = isFingerExt(indexTip, indexPip);
+            const middleExt = isFingerExt(middleTip, middlePip);
+            const ringExt = isFingerExt(ringTip, ringPip);
+            const pinkyExt = isFingerExt(pinkyTip, pinkyPip);
+            
+            const thumbExt = calculateDistance(thumbTip, landmarks[5]) > 0.15;
+
+            // Strict Pinch
+            const pinchDist = calculateDistance(thumbTip, indexTip);
+            if (pinchDist < 0.04 && !middleExt && !ringExt && !pinkyExt) return 'pinch';
+            
+            if (thumbExt && indexExt && middleExt && ringExt && pinkyExt) return 'open_palm';
+            if (!indexExt && !middleExt && !ringExt && !pinkyExt) return thumbExt ? 'thumbs_up' : 'fist';
+            if (!thumbExt && indexExt && middleExt && !ringExt && !pinkyExt) return 'peace';
+            if (!thumbExt && indexExt && !middleExt && !ringExt && !pinkyExt) return 'pointing';
+            if (thumbExt && indexExt && !middleExt && !ringExt && !pinkyExt) return 'gun';
+            if (!thumbExt && indexExt && !middleExt && !ringExt && pinkyExt) return 'rock';
+            if (thumbExt && !indexExt && !middleExt && !ringExt && pinkyExt) return 'call';
+
+            return 'unknown';
+        }
+
+        // --- Render Loop & Performance Tracking ---
+        let lastTime = performance.now();
+        let frameCount = 0;
+        let themeCooldown = 0;
+        let thumbUpCooldown = 0;
+        let gestureHistory = [];
+
+        function render() {
+            requestAnimationFrame(render);
+            
+            // Calculate FPS
+            const now = performance.now();
+            frameCount++;
+            if (now - lastTime >= 1000) {
+                fpsCounterEl.textContent = frameCount;
+                frameCount = 0;
+                lastTime = now;
+            }
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            // Magical intense blending mode!
+            ctx.globalCompositeOperation = 'lighter'; 
+
+            themeCooldown = Math.max(0, themeCooldown - 1);
+            thumbUpCooldown = Math.max(0, thumbUpCooldown - 1);
+
+            // Other effects
+            [state.particles, state.ripples, state.lightnings].forEach(arr => {
+                for (let i = arr.length - 1; i >= 0; i--) {
+                    arr[i].update();
+                    arr[i].draw(ctx);
+                    if (arr[i].life <= 0) arr.splice(i, 1);
+                }
+            });
+
+            // Update Particle Count UI
+            let totalObjects = state.particles.length + state.ripples.length + state.lightnings.length + state.orbiters.length;
+            particleCountEl.textContent = totalObjects;
+
+            ctx.globalCompositeOperation = 'source-over'; // Reset
+        }
+        requestAnimationFrame(render);
+
+        // --- Core MediaPipe Logistics ---
+        function applyEffectsBasedOnGesture(landmarks, handCenterX, handCenterY, px, py) {
+            const theme = state.themes[state.themeIndex];
+
+            // Hover effects (always happen if hands exist)
+            if (Math.random() > 0.6) {
+                let p = new Particle(handCenterX+(Math.random()-0.5)*50, handCenterY+(Math.random()-0.5)*50, theme.tertiary, 0.5, 0.2);
+                p.life = 0.5; state.particles.push(p);
+            }
+
+            if (state.gesture === 'open_palm') {
+                // Massive fountain
+                for(let i=0; i<6; i++) {
+                    let p = new Particle(handCenterX + (Math.random()-0.5)*100, handCenterY + (Math.random()-0.5)*100, i%2===0?theme.primary:theme.secondary, 1.2, 1.5);
+                    p.vy -= 15; // Shoot up
+                    state.particles.push(p);
+                }
+            }
+            else if (state.gesture === 'fist') {
+                // Implosion / Black hole
+                state.gravityPoints = [{ x: handCenterX, y: handCenterY, strength: 15 }];
+                ctx.beginPath(); ctx.arc(handCenterX, handCenterY, 60, 0, Math.PI*2);
+                ctx.fillStyle = 'rgba(0,0,0,0.8)'; ctx.fill();
+                ctx.strokeStyle = theme.primary; ctx.lineWidth = 2; ctx.stroke();
+            }
+            else if (state.gesture === 'pinch') {
+                // Precise local gravity / singularity
+                const tX = landmarks[4].x * state.width;
+                const tY = landmarks[4].y * state.height;
+                const cx = (px+tX)/2; const cy = (py+tY)/2;
+                state.gravityPoints = [{ x: cx, y: cy, strength: 8 }];
+                
+                ctx.beginPath(); ctx.arc(cx, cy, 30 + Math.random()*10, 0, Math.PI*2);
+                ctx.fillStyle = '#ffffff'; ctx.fill();
+                ctx.shadowBlur = 40; ctx.shadowColor = theme.secondary; ctx.fill(); ctx.shadowBlur = 0;
+            }
+            else if (state.gesture === 'pointing') {
+                // Draw Ribbon Trails & Move Cursor
+                cursorOverlay.style.transform = `translate(${state.width - px}px, ${py}px) scale(1)`; // Needs un-mirror for UI absolute positioning! (Wait, canvas is mirrored so drawing on canvas is fine. UI is over un-mirrored surface so we must calculate mirror position)
+                cursorOverlay.style.borderColor = theme.primary;
+                cursorOverlay.style.boxShadow = `0 0 15px ${theme.primary}`;
+
+                for(let i=0; i<3; i++) {
+                    let p = new Particle(px, py, theme.secondary, 1.5, 0.1);
+                    p.decay = 0.05; // Fast death trail
+                    state.particles.push(p);
+                }
+            }
+            else if (state.gesture === 'rock') {
+                // Force lightning!
+                if (Math.random() > 0.4) {
+                    const l20X = landmarks[20].x * state.width; const l20Y = landmarks[20].y * state.height;
+                    const l4X = landmarks[4].x * state.width; const l4Y = landmarks[4].y * state.height;
+                    // Shoot to edge of screen
+                    const targetX = handCenterX + (Math.random()-0.5)*state.width;
+                    const targetY = -100; // up
+                    state.lightnings.push(new Lightning(l20X, l20Y, targetX, targetY, theme.secondary));
+                    state.lightnings.push(new Lightning(l4X, l4Y, targetX + 200, targetY + 100, theme.primary));
+                }
+            }
+            else if (state.gesture === 'call') {
+                // Hexagon acoustic waves
+                if (Math.random() > 0.7) {
+                    state.ripples.push(new Shockwave(handCenterX, handCenterY, theme.primary, 6)); // Hexagon
+                }
+            }
+            else if (state.gesture === 'peace' && themeCooldown === 0) {
+                // Phase Shift!
+                state.themeIndex = (state.themeIndex + 1) % state.themes.length;
+                const newT = state.themes[state.themeIndex];
+                
+                document.documentElement.style.setProperty('--neon-blue', newT.primary);
+                document.documentElement.style.setProperty('--neon-purple', newT.secondary);
+                document.documentElement.style.setProperty('--neon-pink', newT.tertiary);
+                ambientBg.style.background = `radial-gradient(circle at 50% 50%, ${newT.bg} 0%, rgba(0,0,0,0.9) 100%)`;
+                
+                themeTextEl.textContent = newT.name;
+                themeTextEl.style.color = newT.primary;
+                currentGestureEl.style.color = newT.primary;
+                themeCooldown = 90;
+
+                // Massive screen blast
+                state.ripples.push(new Shockwave(handCenterX, handCenterY, '#ffffff', 0));
+                for(let i=0; i<100; i++) {
+                    let p = new Particle(handCenterX, handCenterY, newT.primary, 2, 4);
+                    state.particles.push(p);
+                }
+            }
+            else if (state.gesture === 'thumbs_up' && thumbUpCooldown === 0) {
+                // Supernova Explosion
+                state.ripples.push(new Shockwave(handCenterX, handCenterY, theme.primary, 0));
+                state.ripples.push(new Shockwave(handCenterX, handCenterY, theme.tertiary, 4)); // Diamond
+                
+                for(let i=0; i<150; i++) {
+                    let p = new Particle(handCenterX, handCenterY, Math.random()>0.5?theme.primary:theme.tertiary, 2.5, 5);
+                    p.decay = 0.005; // Last very long
+                    state.particles.push(p);
+                }
+                thumbUpCooldown = 120;
+            }
+
+            // Clean up states
+            if (state.gesture !== 'pointing') cursorOverlay.style.transform = `translate(-50%, -50%) scale(0)`;
+            if (state.gesture !== 'fist' && state.gesture !== 'pinch') state.gravityPoints = [];
+        }
+
+        function onResults(results) {
+            if (state.showLandmarks && results.multiHandLandmarks) {
+                for (const landmarks of results.multiHandLandmarks) {
+                    drawConnectors(ctx, landmarks, HAND_CONNECTIONS, { color: 'rgba(255, 255, 255, 0.4)', lineWidth: 3 });
+                    drawLandmarks(ctx, landmarks, { color: state.themes[state.themeIndex].primary, lineWidth: 1, radius: 4 });
+                }
+            }
+
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                const landmarks = results.multiHandLandmarks[0];
+                const rawGesture = classifyGesture(landmarks);
+                
+                gestureHistory.push(rawGesture);
+                if (gestureHistory.length > 8) gestureHistory.shift(); // Quicker responsiveness
+                
+                let counts = {}; let maxCount = 0; let smoothedGesture = 'none';
+                for (const g of gestureHistory) {
+                    counts[g] = (counts[g] || 0) + 1;
+                    if (counts[g] > maxCount) { maxCount = counts[g]; smoothedGesture = g; }
+                }
+                state.gesture = smoothedGesture;
+                
+                const px = landmarks[8].x * state.width;
+                const py = landmarks[8].y * state.height;
+                const handCenterX = landmarks[9].x * state.width;
+                const handCenterY = landmarks[9].y * state.height;
+
+                applyEffectsBasedOnGesture(landmarks, handCenterX, handCenterY, px, py);
+
+                const displayNames = {
+                    'open_palm': 'Fountain', 'fist': 'Implosion', 'pinch': 'Singularity', 'peace': 'Phase Shift', 
+                    'pointing': 'Ribbon Trace', 'thumbs_up': 'Supernova', 'rock': 'Plasma Arc', 'gun': 'Vector Beam', 
+                    'call': 'Acoustic Array', 'none': '', 'unknown': 'Searching...'
+                };
+                currentGestureEl.textContent = displayNames[state.gesture] || state.gesture;
+                
+            } else {
+                state.gesture = 'none';
+                currentGestureEl.textContent = 'Awaiting Link...';
+                gestureHistory = [];
+                state.gravityPoints = [];
+                cursorOverlay.style.transform = `translate(-50%, -50%) scale(0)`;
+            }
+        }
+
+        // --- Init ---
+        async function init() {
+            try {
+                const hands = new Hands({locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`});
+
+                hands.setOptions({
+                    maxNumHands: 2,
+                    modelComplexity: 0, 
+                    minDetectionConfidence: 0.6,
+                    minTrackingConfidence: 0.6
+                });
+
+                hands.onResults(onResults);
+
+                statusTextEl.textContent = 'ACTIVATING CAMERA...';
+
+                const camera = new Camera(video, {
+                    onFrame: async () => { await hands.send({image: video}); },
+                    width: 1280, height: 720
+                });
+
+                await camera.start();
+                statusTextEl.textContent = 'ONLINE';
+                statusTextEl.style.color = '#00ff40';
+
+            } catch (err) {
+                console.error(err);
+                statusTextEl.textContent = 'ERROR';
+                statusTextEl.style.color = '#ff3232';
+                document.getElementById('error-message').style.display = 'block';
+            }
+        }
+
+        // --- Listeners ---
+        document.getElementById('toggle-landmarks').addEventListener('click', (e) => {
+            state.showLandmarks = !state.showLandmarks;
+            e.target.textContent = state.showLandmarks ? 'Hide Skeleton' : 'Show Skeleton';
+        });
+
+        document.getElementById('reset-btn').addEventListener('click', () => {
+            state.particles = []; state.ripples = []; state.lightnings = []; state.orbiters = [];
+        });
+
+        // Start immediately
+        init();
+
+    </script>
+</body>
+</html>
